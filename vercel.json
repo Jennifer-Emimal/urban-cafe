@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/franchise",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/franchise/",
+      "destination": "/index.html"
+    }
+  ]
+}
