@@ -4,7 +4,7 @@ import {
   loginAdmin,
   logoutAdmin,
 } from "../controllers/adminController.js";
-import { requireAdmin } from "../middleware/auth.js";
+import { attachAdminIfAuthenticated, requireAdmin } from "../middleware/auth.js";
 
 const router = Router();
 
@@ -60,7 +60,7 @@ router.post("/login", loginAdmin);
  *       200:
  *         description: Administrator logged out successfully
  */
-router.post("/logout", logoutAdmin);
+router.post("/logout", attachAdminIfAuthenticated, logoutAdmin);
 
 /**
  * @swagger

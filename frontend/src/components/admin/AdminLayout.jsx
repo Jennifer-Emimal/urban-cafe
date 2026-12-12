@@ -10,6 +10,7 @@ const navigation = [
   { label: 'Our Story', key: 'our-story', icon: 'coffee' },
   { label: 'Franchise', key: 'franchise', icon: 'handshake' },
   { label: 'Website Branding', key: 'branding', icon: 'badge' },
+  { label: 'Activity Log', key: 'activity-log', icon: 'clock' },
 ]
 
 export default function AdminLayout({

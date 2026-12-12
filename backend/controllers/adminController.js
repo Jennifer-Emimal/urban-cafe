@@ -6,6 +6,11 @@ import {
   AUTH_COOKIE_NAME,
   AUTH_COOKIE_OPTIONS,
 } from "../middleware/auth.js";
+import { logActivity } from "../services/activityLogger.js";
+
+async function logFailedLogin(email, description) {
+  await logActivity({ adminEmail: typeof email === "string" ? email.trim().toLowerCase() : "Unknown", action: "auth.login_failed", module: "auth", description, status: "failed", entityType: "admin" });
+}
 
 function createAuthError(message, statusCode) {
   const error = new Error(message);
@@ -34,6 +39,7 @@ export const loginAdmin = asyncHandler(async (req, res) => {
     || !emailValue.trim()
     || !password
   ) {
+    await logFailedLogin(emailValue, "Admin login failed because email or password was missing");
     throw createAuthError("Email and password are required", 400);
   }
 
@@ -46,6 +52,7 @@ export const loginAdmin = asyncHandler(async (req, res) => {
   }
 
   if (!admin) {
+    await logFailedLogin(email, "Admin login failed: account was not found");
     throw createAuthError("Invalid email or password", 401);
   }
 
@@ -57,10 +64,12 @@ export const loginAdmin = asyncHandler(async (req, res) => {
   }
 
   if (!passwordMatches) {
+    await logActivity({ admin, action: "auth.login_failed", module: "auth", description: "Admin login failed: password did not match", status: "failed", entityType: "admin", entityId: admin._id });
     throw createAuthError("Invalid email or password", 401);
   }
 
   if (!admin.isActive) {
+    await logActivity({ admin, action: "auth.login_failed", module: "auth", description: "Admin login failed: account is inactive", status: "failed", entityType: "admin", entityId: admin._id });
     throw createAuthError("Admin account is inactive", 403);
   }
 
@@ -77,6 +86,7 @@ export const loginAdmin = asyncHandler(async (req, res) => {
   }
 
   res.cookie(AUTH_COOKIE_NAME, token, AUTH_COOKIE_OPTIONS);
+  await logActivity({ admin, action: "auth.login", module: "auth", description: "Admin signed in", entityType: "admin", entityId: admin._id });
   res.json({
     success: true,
     admin: {
@@ -88,6 +98,7 @@ export const loginAdmin = asyncHandler(async (req, res) => {
 
 export const logoutAdmin = asyncHandler(async (req, res) => {
   res.clearCookie(AUTH_COOKIE_NAME, AUTH_COOKIE_OPTIONS);
+  await logActivity({ admin: req.admin, action: "auth.logout", module: "auth", description: "Admin signed out", entityType: "admin", entityId: req.admin?._id || "" });
   res.json({
     success: true,
     message: "Logged out successfully",

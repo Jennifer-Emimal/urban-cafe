@@ -7,6 +7,7 @@ import MenuItem from "../models/MenuItem.js";
 import Media from "../models/Media.js";
 import Branding from "../models/Branding.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
+import { logActivity } from "../services/activityLogger.js";
 
 const MEDIA_SECTIONS = new Set([
   "homepage",
@@ -99,7 +100,13 @@ async function validateMediaAssociations(
   categoryId,
   menuItemId,
 ) {
-  if (section !== "menu") return null;
+  if (section !== "menu") {
+    if (categoryId) {
+      const category = await Category.findById(categoryId).select("_id");
+      if (!category) throw createHttpError("Category not found", 404);
+    }
+    return null;
+  }
 
   if (!categoryId) {
     throw createHttpError("categoryId is required for menu media", 400);
@@ -131,7 +138,7 @@ async function validateMediaAssociations(
   return null;
 }
 
-export async function uploadCloudinaryImage(file, section) {
+export async function uploadCloudinaryImage(file, section, admin = null) {
   if (!file) {
     throw createHttpError("An image file is required", 400);
   }
@@ -153,12 +160,13 @@ export async function uploadCloudinaryImage(file, section) {
       Readable.from(file.buffer).pipe(uploadStream);
     });
   } catch {
+    await logActivity({ admin, action: "cloudinary.upload_failed", module: "media", description: `Cloudinary image upload failed for ${section}`, status: "failed", entityType: "media", metadata: { section } });
     throw createHttpError("Cloudinary upload failed", 502);
   }
 
   if (!uploadResult?.secure_url || !uploadResult?.public_id) {
     if (uploadResult?.public_id) {
-      await destroyCloudinaryAsset(uploadResult.public_id);
+      await destroyCloudinaryAsset(uploadResult.public_id, admin, section);
     }
     throw createHttpError("Cloudinary upload failed", 502);
   }
@@ -169,13 +177,16 @@ export async function uploadCloudinaryImage(file, section) {
   };
 }
 
-export async function destroyCloudinaryAsset(publicId) {
+export async function destroyCloudinaryAsset(publicId, admin = null, section = "") {
   if (!publicId) return;
 
   try {
-    await cloudinary.uploader.destroy(publicId);
+    const result = await cloudinary.uploader.destroy(publicId);
+    if (!["ok", "not found"].includes(result?.result)) {
+      await logActivity({ admin, action: "cloudinary.delete_failed", module: "media", description: `Cloudinary asset cleanup failed${section ? ` for ${section}` : ""}`, status: "failed", metadata: { publicId, section } });
+    }
   } catch {
-    console.error("Cloudinary asset cleanup failed");
+    await logActivity({ admin, action: "cloudinary.delete_failed", module: "media", description: `Cloudinary asset cleanup failed${section ? ` for ${section}` : ""}`, status: "failed", metadata: { publicId, section } });
   }
 }
 
@@ -193,6 +204,12 @@ export async function destroyCloudinaryAssetIfUnreferenced(publicId, excludedId,
     if (imageUrl) menuFilter.push({ imageUrl });
     const menuReference = await MenuItem.exists({ $or: menuFilter });
     if (menuReference) return { status: "referenced" };
+
+    const categoryFilter = [{ imagePublicId: publicId }];
+    if (imageUrl) categoryFilter.push({ imageUrl });
+    if (excludedId && mongoose.isValidObjectId(excludedId)) categoryFilter.push({ imageMediaId: excludedId });
+    const categoryReference = await Category.exists({ $or: categoryFilter });
+    if (categoryReference) return { status: "referenced" };
 
     const brandingFilter = [{ "logo.publicId": publicId }];
     if (imageUrl) brandingFilter.push({ "logo.imageUrl": imageUrl });
@@ -230,6 +247,10 @@ function buildMediaUpdate(reqBody) {
 
   if (Object.hasOwn(reqBody, "altText")) {
     updateData.altText = validateOptionalText(reqBody.altText, "altText");
+  }
+
+  if (Object.hasOwn(reqBody, "usageKey")) {
+    updateData.usageKey = reqBody.usageKey === "" ? "" : validateOptionalText(reqBody.usageKey, "usageKey").slice(0, 100);
   }
 
   if (Object.hasOwn(reqBody, "categoryId")) {
@@ -273,6 +294,7 @@ export const uploadMedia = asyncHandler(async (req, res) => {
   if (!req.file?.buffer) throw createHttpError("An image file is required", 400);
   const fingerprint = createHash("sha256").update(req.file.buffer).digest("hex");
   if (await Media.exists({ fingerprint })) {
+    await logActivity({ admin: req.admin, action: "media.upload_duplicate", module: "media", description: "Image upload skipped because its fingerprint already exists", status: "failed", entityType: "media", metadata: { section } });
     throw createHttpError("This image has already been uploaded.", 409);
   }
   const categoryId = parseOptionalObjectId(
@@ -284,6 +306,9 @@ export const uploadMedia = asyncHandler(async (req, res) => {
     "menuItemId",
   );
 
+  const usageKey = req.body?.usageKey === undefined ? undefined : validateOptionalText(req.body.usageKey, "usageKey").slice(0, 100);
+  const bulkUploadId = req.body?.bulkUploadId === undefined ? "" : validateOptionalText(req.body.bulkUploadId, "bulkUploadId").slice(0, 100);
+
   const menuItem = await validateMediaAssociations(section, categoryId, menuItemId);
   const title = menuItem?.name?.trim()
     || (typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.trim() : "")
@@ -291,7 +316,7 @@ export const uploadMedia = asyncHandler(async (req, res) => {
       ? validateRequiredText(rawTitle, "title")
       : resolveFallbackTitle(req, section, altText));
 
-  const uploadedAsset = await uploadCloudinaryImage(req.file, section);
+  const uploadedAsset = await uploadCloudinaryImage(req.file, section, req.admin);
 
   try {
     const media = await Media.create({
@@ -303,17 +328,29 @@ export const uploadMedia = asyncHandler(async (req, res) => {
       menuItemId,
       altText: altText === undefined ? "" : altText.trim(),
       fingerprint,
+      usageKey,
     });
 
     await media.populate("categoryId", "name");
     await media.populate("menuItemId", "name category");
+
+    await logActivity({
+      admin: req.admin,
+      action: usageKey === "category-cover" ? "category.image_uploaded" : bulkUploadId ? "media.bulk_uploaded" : "media.uploaded",
+      module: "media",
+      description: `Uploaded ${usageKey === "category-cover" ? "category cover" : section} image${menuItem?.name ? ` for ${menuItem.name}` : ""}`,
+      entityType: "media",
+      entityId: media._id,
+      newValue: { title: media.title, section: media.section, categoryId: categoryId || null, menuItemId: menuItemId || null, imageUrl: media.imageUrl, publicId: media.publicId, usageKey: media.usageKey || "" },
+      metadata: { section, usageKey: media.usageKey || "", bulkUploadId },
+    });
 
     res.status(201).json({
       success: true,
       media,
     });
   } catch (error) {
-    await destroyCloudinaryAsset(uploadedAsset.publicId);
+    await destroyCloudinaryAsset(uploadedAsset.publicId, req.admin, section);
     if (error.code === 11000 && error.keyPattern?.fingerprint) {
       throw createHttpError("This image has already been uploaded.", 409);
     }
@@ -411,6 +448,7 @@ export const replaceMedia = asyncHandler(async (req, res) => {
   }
 
   const updateData = buildMediaUpdate(req.body ?? {});
+  const previousValue = { title: existingMedia.title, section: existingMedia.section, categoryId: existingMedia.categoryId ? String(existingMedia.categoryId) : "", menuItemId: existingMedia.menuItemId ? String(existingMedia.menuItemId) : "", imageUrl: existingMedia.imageUrl, publicId: existingMedia.publicId, usageKey: existingMedia.usageKey || "" };
   const hasUpdates = Object.keys(updateData).length > 0;
 
   if (!req.file && !hasUpdates) {
@@ -442,7 +480,7 @@ export const replaceMedia = asyncHandler(async (req, res) => {
     if (duplicate) throw createHttpError("This image has already been uploaded.", 409);
     updateData.fingerprint = fingerprint;
     const section = updateData.section ?? existingMedia.section;
-    uploadedAsset = await uploadCloudinaryImage(req.file, section);
+    uploadedAsset = await uploadCloudinaryImage(req.file, section, req.admin);
     updateData.imageUrl = uploadedAsset.imageUrl;
     updateData.publicId = uploadedAsset.publicId;
   }
@@ -457,7 +495,7 @@ export const replaceMedia = asyncHandler(async (req, res) => {
       .populate("menuItemId", "name category");
   } catch (error) {
     if (uploadedAsset) {
-      await destroyCloudinaryAsset(uploadedAsset.publicId);
+      await destroyCloudinaryAsset(uploadedAsset.publicId, req.admin, section);
     }
     if (error.code === 11000 && error.keyPattern?.fingerprint) {
       throw createHttpError("This image has already been uploaded.", 409);
@@ -467,7 +505,7 @@ export const replaceMedia = asyncHandler(async (req, res) => {
 
   if (!media) {
     if (uploadedAsset) {
-      await destroyCloudinaryAsset(uploadedAsset.publicId);
+      await destroyCloudinaryAsset(uploadedAsset.publicId, req.admin, section);
     }
     throw createHttpError("Media not found", 404);
   }
@@ -476,12 +514,19 @@ export const replaceMedia = asyncHandler(async (req, res) => {
     uploadedAsset
     && existingMedia.publicId !== uploadedAsset.publicId
   ) {
-    await destroyCloudinaryAssetIfUnreferenced(
+    const cleanup = await destroyCloudinaryAssetIfUnreferenced(
       existingMedia.publicId,
       media._id,
       existingMedia.imageUrl,
     );
+    if (cleanup.status === "failed") {
+      await logActivity({ admin: req.admin, action: "cloudinary.delete_failed", module: "media", description: `Cloudinary cleanup failed after replacing ${existingMedia.title}`, status: "failed", entityType: "media", entityId: media._id, metadata: { publicId: existingMedia.publicId } });
+    }
   }
+
+  const newValue = { title: media.title, section: media.section, categoryId: media.categoryId ? String(media.categoryId) : "", menuItemId: media.menuItemId ? String(media.menuItemId) : "", imageUrl: media.imageUrl, publicId: media.publicId, usageKey: media.usageKey || "" };
+  const associationChanged = previousValue.categoryId !== newValue.categoryId || previousValue.menuItemId !== newValue.menuItemId;
+  await logActivity({ admin: req.admin, action: uploadedAsset ? "media.replaced" : associationChanged ? "media.association_changed" : "media.updated", module: "media", description: uploadedAsset ? `Replaced image ${media.title}` : associationChanged ? `Changed media associations for ${media.title}` : `Updated media details for ${media.title}`, entityType: "media", entityId: media._id, previousValue, newValue });
 
   res.json({
     success: true,
@@ -503,6 +548,7 @@ export const deleteMedia = asyncHandler(async (req, res) => {
     media.imageUrl,
   );
   if (cloudinaryCleanup.status === "failed") {
+    await logActivity({ admin: req.admin, action: "cloudinary.delete_failed", module: "media", description: `Cloudinary cleanup failed while deleting ${media.title}`, status: "failed", entityType: "media", entityId: media._id, metadata: { publicId: media.publicId } });
     throw createHttpError(
       "Cloudinary cleanup failed; the media record was preserved. Retry the deletion.",
       502,
@@ -513,6 +559,9 @@ export const deleteMedia = asyncHandler(async (req, res) => {
   if (deletedMedia.deletedCount === 0) {
     throw createHttpError("Media not found", 404);
   }
+
+  const isBulkDelete = req.query.bulk === "true";
+  await logActivity({ admin: req.admin, action: isBulkDelete ? "media.bulk_deleted" : "media.deleted", module: "media", description: `${isBulkDelete ? "Bulk deleted" : "Deleted"} ${media.title}`, entityType: "media", entityId: media._id, previousValue: { title: media.title, section: media.section, categoryId: media.categoryId ? String(media.categoryId) : "", menuItemId: media.menuItemId ? String(media.menuItemId) : "", imageUrl: media.imageUrl, publicId: media.publicId, usageKey: media.usageKey || "" }, metadata: { cloudinaryCleanup: cloudinaryCleanup.status } });
 
   res.json({
     success: true,

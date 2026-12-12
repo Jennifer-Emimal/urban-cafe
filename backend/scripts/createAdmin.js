@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { connectDatabase } from "../config/db.js";
 import Admin from "../models/Admin.js";
+import { logActivity } from "../services/activityLogger.js";
 
 async function createAdmin() {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
@@ -26,11 +27,12 @@ async function createAdmin() {
 
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    await Admin.create({
+    const admin = await Admin.create({
       email,
       password: hashedPassword,
       isActive: true,
     });
+    await logActivity({ admin, action: "auth.admin_created", module: "auth", description: `Created admin account ${email}`, entityType: "admin", entityId: admin._id, newValue: { email: admin.email, isActive: admin.isActive } });
 
     console.log("Admin account created successfully.");
   } finally {

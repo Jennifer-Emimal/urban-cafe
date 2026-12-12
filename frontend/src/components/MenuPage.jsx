@@ -11,12 +11,10 @@ export default function MenuPage({
   const [activeCategory, setActiveCategory] = useState('All')
 
   const filterCategories = useMemo(() => {
-    const names = categories.length > 0
-      ? categories.map((category) => category.name).filter(Boolean)
-      : [...new Set(menuItems.map((item) => item.category).filter(Boolean))]
+    const names = categories.map((category) => category.name).filter(Boolean)
 
     return ['All', ...names]
-  }, [categories, menuItems])
+  }, [categories])
 
   const selectedCategory = filterCategories.includes(activeCategory) ? activeCategory : 'All'
 

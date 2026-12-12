@@ -3,6 +3,7 @@ import Branding from "../models/Branding.js";
 import Media from "../models/Media.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 import { destroyCloudinaryAssetIfUnreferenced, uploadCloudinaryImage } from "./mediaController.js";
+import { logActivity } from "../services/activityLogger.js";
 
 export const getBranding = asyncHandler(async (req, res) => {
   const branding = await Branding.findOne({ key: "website" }).select("logo settings updatedAt").lean();
@@ -46,6 +47,7 @@ export const saveSiteSettings = asyncHandler(async (req, res) => {
     $setOnInsert: { key: "website" },
   }, { upsert: true, new: true, runValidators: true }).select("settings");
 
+
   res.json({
     success: true,
     settings: {
@@ -73,7 +75,7 @@ export const saveLogo = asyncHandler(async (req, res) => {
     throw error;
   }
 
-  const uploaded = await uploadCloudinaryImage(req.file, "branding");
+  const uploaded = await uploadCloudinaryImage(req.file, "branding", req.admin);
   let media;
   try {
     if (existingMedia) {
@@ -93,21 +95,28 @@ export const saveLogo = asyncHandler(async (req, res) => {
       $setOnInsert: { key: "website" },
     }, { upsert: true, new: true, runValidators: true });
     if (oldPublicId && oldPublicId !== media.publicId) {
-      await destroyCloudinaryAssetIfUnreferenced(oldPublicId, media._id);
+      const cleanup = await destroyCloudinaryAssetIfUnreferenced(oldPublicId, media._id);
+      if (cleanup.status === "failed") await logActivity({ admin: req.admin, action: "cloudinary.delete_failed", module: "media", description: "Cloudinary cleanup failed after replacing the website logo", status: "failed", entityType: "branding", entityId: media._id, metadata: { publicId: oldPublicId } });
     }
   } catch (error) {
     await destroyCloudinaryAssetIfUnreferenced(uploaded.publicId, media?._id);
     throw error;
   }
 
+  await logActivity({ admin: req.admin, action: existingMedia ? "media.logo_replaced" : "media.logo_uploaded", module: "media", description: `${existingMedia ? "Replaced" : "Uploaded"} the website logo`, entityType: "branding", entityId: media._id, previousValue: existingMedia ? { imageUrl: existingMedia.imageUrl, publicId: existingMedia.publicId } : null, newValue: { imageUrl: media.imageUrl, publicId: media.publicId } });
+
   res.json({ success: true, logo: media, message: "Website logo saved successfully" });
 });
 
 export const removeLogo = asyncHandler(async (req, res) => {
+  const existingMedia = await Media.findOne({ section: "branding", usageKey: "website-logo" });
   const branding = await Branding.findOneAndUpdate({ key: "website" }, {
     $set: { logo: { mediaId: null, imageUrl: "", publicId: "", title: "", altText: "" } },
   }, { new: true });
   const media = await Media.findOneAndDelete({ section: "branding", usageKey: "website-logo" });
-  if (media) await destroyCloudinaryAssetIfUnreferenced(media.publicId, undefined, media.imageUrl);
+  let cleanup = { status: "not_applicable" };
+  if (media) cleanup = await destroyCloudinaryAssetIfUnreferenced(media.publicId, undefined, media.imageUrl);
+  if (cleanup.status === "failed") await logActivity({ admin: req.admin, action: "cloudinary.delete_failed", module: "media", description: "Cloudinary cleanup failed while removing the website logo", status: "failed", entityType: "branding", entityId: media?._id, metadata: { publicId: media?.publicId } });
+  await logActivity({ admin: req.admin, action: "media.logo_removed", module: "media", description: "Removed the website logo", entityType: "branding", entityId: media?._id, previousValue: existingMedia ? { imageUrl: existingMedia.imageUrl, publicId: existingMedia.publicId } : null, metadata: { cloudinaryCleanup: cleanup.status } });
   res.json({ success: true, logo: branding?.logo || null, message: "Website logo removed successfully" });
 });

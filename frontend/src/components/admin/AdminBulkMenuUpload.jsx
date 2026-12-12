@@ -391,6 +391,7 @@ export default function AdminBulkMenuUpload({ categories, menuItems, onClose, on
 
     let completed = 0
     let uploadedAny = false
+    const bulkUploadId = crypto.randomUUID()
     for (const entry of readyEntries) {
       const menuItemId = getResolvedMenuItem(entry, categories, menuItems)
       const menuItem = menuItems.find((item) => item._id === menuItemId)
@@ -401,6 +402,7 @@ export default function AdminBulkMenuUpload({ categories, menuItems, onClose, on
       formData.append('altText', menuItem.name)
       formData.append('categoryId', entry.categoryId)
       formData.append('menuItemId', menuItemId)
+      formData.append('bulkUploadId', bulkUploadId)
 
       try {
         const response = await uploadMedia(formData)
@@ -509,7 +511,7 @@ export default function AdminBulkMenuUpload({ categories, menuItems, onClose, on
       const outcomes = new Map()
       for (const media of freshPlan.candidates) {
         try {
-          const result = await deleteMedia(media._id)
+          const result = await deleteMedia(media._id, { bulk: true })
           outcomes.set(String(media._id), { ok: true, cloudinary: result.cloudinaryCleanup || 'unknown' })
         } catch (deleteError) {
           outcomes.set(String(media._id), { ok: false, error: deleteError.message || 'Delete failed' })

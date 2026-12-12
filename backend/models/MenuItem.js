@@ -17,6 +17,10 @@ const menuItemSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    price: {
+      type: Number,
+      min: 0,
+    },
     ingredients: {
       type: [String],
       default: [],

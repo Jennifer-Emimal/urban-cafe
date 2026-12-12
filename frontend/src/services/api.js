@@ -1,4 +1,7 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'
+const DEFAULT_API_BASE_URL = import.meta.env.DEV
+  ? 'http://localhost:2022/api'
+  : 'https://urbancafe-backend.yencode.in/api'
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL).replace(/\/+$/, '')
 
 export function isValidMediaUrl(url) {
   if (typeof url !== 'string') return false
@@ -30,8 +33,52 @@ async function fetchJson(endpoint, options = {}) {
   return data
 }
 
-export async function fetchCategories() {
-  return fetchJson('/categories?active=true')
+export async function fetchCategories({ all = false, active } = {}) {
+  const query = active === undefined ? (all ? '' : '?active=true') : `?active=${active}`
+  return fetchJson(`/categories${query}`)
+}
+
+export async function createCategory(category) {
+  return fetchJson('/categories', {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(category),
+  })
+}
+
+export async function updateCategory(id, category) {
+  return fetchJson(`/categories/${encodeURIComponent(id)}`, {
+    method: 'PUT', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(category),
+  })
+}
+
+export async function deleteCategory(id) {
+  return fetchJson(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' })
+}
+
+export async function fetchActivityLogs(filters = {}) {
+  const params = new URLSearchParams()
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') params.set(key, value)
+  })
+  return fetchJson(`/activity-logs${params.size ? `?${params}` : ''}`, { credentials: 'include', cache: 'no-store' })
+}
+
+export async function downloadActivityLogCsv(filters = {}) {
+  const params = new URLSearchParams()
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') params.set(key, value)
+  })
+  const response = await fetch(`${API_BASE_URL}/activity-logs/export.csv${params.size ? `?${params}` : ''}`, { credentials: 'include' })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.message || 'Unable to export activity records.')
+  }
+  return response.blob()
+}
+
+export async function fetchActivityLog(id) {
+  return fetchJson(`/activity-logs/${encodeURIComponent(id)}`, { credentials: 'include', cache: 'no-store' })
 }
 
 export async function fetchMenuItems(filters = {}) {
@@ -134,8 +181,8 @@ export async function updateMedia(id, formData) {
   })
 }
 
-export async function deleteMedia(id) {
-  return fetchJson(`/media/${encodeURIComponent(id)}`, {
+export async function deleteMedia(id, { bulk = false } = {}) {
+  return fetchJson(`/media/${encodeURIComponent(id)}${bulk ? '?bulk=true' : ''}`, {
     method: 'DELETE',
     credentials: 'include',
   })

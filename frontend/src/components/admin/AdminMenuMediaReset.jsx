@@ -102,7 +102,7 @@ export default function AdminMenuMediaReset({ categories, menuItems, onClose }) 
     let done = 0
     for (const media of freshPreview.records) {
       try {
-        const result = await deleteMedia(media._id)
+        const result = await deleteMedia(media._id, { bulk: true })
         results.set(String(media._id), { ok: true, cloudinary: result.cloudinaryCleanup || 'unknown' })
       } catch (deleteError) {
         results.set(String(media._id), { ok: false, error: deleteError.message || 'Delete failed' })

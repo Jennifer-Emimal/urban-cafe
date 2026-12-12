@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import Admin from "../models/Admin.js";
 import { asyncHandler } from "./asyncHandler.js";
+import { logActivity } from "../services/activityLogger.js";
 
 export const AUTH_COOKIE_NAME = "admin_token";
 
@@ -32,7 +33,18 @@ export const requireAdmin = asyncHandler(async (req, res, next) => {
   let decoded;
   try {
     decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
-  } catch {
+  } catch (error) {
+    if (error.name === "TokenExpiredError") {
+      const expiredPayload = jwt.decode(token);
+      await logActivity({
+        admin: expiredPayload?.adminId ? { id: expiredPayload.adminId } : null,
+        action: "auth.session_expired",
+        module: "auth",
+        description: "Administrator session expired",
+        entityType: "admin",
+        entityId: expiredPayload?.adminId || "",
+      });
+    }
     throw createAuthError("Authentication required", 401);
   }
 
@@ -56,5 +68,23 @@ export const requireAdmin = asyncHandler(async (req, res, next) => {
   }
 
   req.admin = admin;
+  next();
+});
+
+export const attachAdminIfAuthenticated = asyncHandler(async (req, _res, next) => {
+  const token = req.cookies?.[AUTH_COOKIE_NAME];
+  if (!token || !process.env.JWT_SECRET) return next();
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+    if (mongoose.isValidObjectId(decoded.adminId)) {
+      req.admin = await Admin.findById(decoded.adminId).select("_id email isActive");
+      if (!req.admin?.isActive) req.admin = null;
+    }
+  } catch (error) {
+    if (error.name === "TokenExpiredError") {
+      const expiredPayload = jwt.decode(token);
+      await logActivity({ admin: expiredPayload?.adminId ? { id: expiredPayload.adminId } : null, action: "auth.session_expired", module: "auth", description: "Administrator session expired during logout", entityType: "admin", entityId: expiredPayload?.adminId || "" });
+    }
+  }
   next();
 });

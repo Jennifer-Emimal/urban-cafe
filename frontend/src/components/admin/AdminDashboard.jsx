@@ -5,6 +5,7 @@ import AdminCategoryList from './AdminCategoryList.jsx'
 import AdminCategoryMedia from './AdminCategoryMedia.jsx'
 import AdminSectionView from './AdminSectionView.jsx'
 import AdminBranding from './AdminBranding.jsx'
+import AdminActivityLog from './AdminActivityLog.jsx'
 import '../../styles/admin.css'
 
 export default function AdminDashboard({ admin }) {
@@ -28,7 +29,7 @@ export default function AdminDashboard({ admin }) {
 
       try {
         const [categoryResponse, menuItemResponse] = await Promise.all([
-          fetchCategories(),
+          fetchCategories({ all: true }),
           fetchMenuItems({ includeUnavailable: true }),
         ])
 
@@ -56,6 +57,11 @@ export default function AdminDashboard({ admin }) {
     setSelectedCategory(null)
   }
 
+  function refreshCategoryData() {
+    setCategoryDataLoaded(false)
+    setCategoryRequestVersion((current) => current + 1)
+  }
+
   function renderContent() {
     if (activeSection === 'categories') {
       if (selectedCategory) {
@@ -79,6 +85,7 @@ export default function AdminDashboard({ admin }) {
           error={categoryError}
           onRetry={() => setCategoryRequestVersion((current) => current + 1)}
           onSelect={setSelectedCategory}
+          onDataChanged={refreshCategoryData}
         />
       )
     }
@@ -101,6 +108,10 @@ export default function AdminDashboard({ admin }) {
 
     if (activeSection === 'branding') {
       return <AdminBranding />
+    }
+
+    if (activeSection === 'activity-log') {
+      return <AdminActivityLog />
     }
 
     return null

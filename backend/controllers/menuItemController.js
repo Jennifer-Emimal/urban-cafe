@@ -3,6 +3,7 @@ import Category from "../models/Category.js";
 import MenuItem from "../models/MenuItem.js";
 import cloudinary from "../config/cloudinary.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
+import { logActivity } from "../services/activityLogger.js";
 
 function validateObjectId(id) {
   if (!mongoose.isValidObjectId(id)) {
@@ -83,11 +84,21 @@ export const createMenuItem = asyncHandler(async (req, res) => {
   });
 
   await menuItem.populate("category", "name isActive");
+  const snapshot = menuItemSnapshot(menuItem);
+  await logActivity({ admin: req.admin, action: "menu_item.created", module: "menu", description: `Created menu item ${menuItem.name}`, entityType: "menuItem", entityId: menuItem._id, newValue: snapshot });
   res.status(201).json({ success: true, menuItem });
 });
 
 export const updateMenuItem = asyncHandler(async (req, res) => {
   validateObjectId(req.params.id);
+
+  const existing = await MenuItem.findById(req.params.id).populate("category", "name");
+  if (!existing) {
+    const error = new Error("Menu item not found");
+    error.statusCode = 404;
+    throw error;
+  }
+  const previousValue = menuItemSnapshot(existing);
 
   const updateData = { ...req.body };
   if (req.body.category) {
@@ -111,6 +122,22 @@ export const updateMenuItem = asyncHandler(async (req, res) => {
     throw error;
   }
 
+  const newValue = menuItemSnapshot(menuItem);
+  const changedFields = ["name", "description", "price", "isAvailable", "categoryId", "imageUrl", "ingredients", "customizations"]
+    .filter((field) => JSON.stringify(previousValue[field] ?? null) !== JSON.stringify(newValue[field] ?? null));
+  if (changedFields.length) {
+    const action = changedFields.includes("price")
+      ? "menu_item.price_changed"
+      : changedFields.includes("isAvailable")
+        ? "menu_item.availability_changed"
+        : changedFields.includes("categoryId")
+          ? "menu_item.category_changed"
+          : changedFields.includes("description")
+            ? "menu_item.description_changed"
+            : "menu_item.updated";
+    await logActivity({ admin: req.admin, action, module: "menu", description: `Updated menu item ${menuItem.name}: ${changedFields.join(", ")}`, entityType: "menuItem", entityId: menuItem._id, previousValue, newValue, metadata: { changedFields } });
+  }
+
   res.json({ success: true, menuItem });
 });
 
@@ -124,9 +151,32 @@ export const deleteMenuItem = asyncHandler(async (req, res) => {
   }
 
   if (menuItem.imagePublicId) {
-    await cloudinary.uploader.destroy(menuItem.imagePublicId);
+    try {
+      const result = await cloudinary.uploader.destroy(menuItem.imagePublicId);
+      if (!["ok", "not found"].includes(result?.result)) {
+        await logActivity({ admin: req.admin, action: "cloudinary.delete_failed", module: "media", description: `Cloudinary cleanup failed while deleting menu item ${menuItem.name}`, status: "failed", entityType: "menuItem", entityId: menuItem._id, metadata: { publicId: menuItem.imagePublicId } });
+      }
+    } catch {
+      await logActivity({ admin: req.admin, action: "cloudinary.delete_failed", module: "media", description: `Cloudinary cleanup failed while deleting menu item ${menuItem.name}`, status: "failed", entityType: "menuItem", entityId: menuItem._id, metadata: { publicId: menuItem.imagePublicId } });
+    }
   }
 
+  const previousValue = menuItemSnapshot(menuItem);
   await menuItem.deleteOne();
+  await logActivity({ admin: req.admin, action: "menu_item.deleted", module: "menu", description: `Deleted menu item ${menuItem.name}`, entityType: "menuItem", entityId: menuItem._id, previousValue });
   res.json({ success: true, message: "Menu item deleted" });
 });
+
+function menuItemSnapshot(menuItem) {
+  return {
+    name: menuItem.name,
+    categoryId: menuItem.category?._id ? String(menuItem.category._id) : String(menuItem.category || ""),
+    categoryName: menuItem.category?.name || "",
+    description: menuItem.description || "",
+    price: menuItem.price ?? null,
+    isAvailable: menuItem.isAvailable,
+    ingredients: menuItem.ingredients || [],
+    customizations: menuItem.customizations || [],
+    imageUrl: menuItem.imageUrl || "",
+  };
+}

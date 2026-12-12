@@ -17,7 +17,10 @@ import AdminDashboard from './components/admin/AdminDashboard.jsx'
 import { BrandedPlaceholder, SafeMediaImage } from './components/MediaSlot.jsx'
 import { fetchWebsiteMedia, fetchCategories, fetchMenuItems, fetchBranding, isValidMediaUrl } from './services/api.js'
 
-function getCategoryIcon(name = '') {
+const CATEGORY_ICON_NAMES = new Set(['pizza', 'burger', 'wrap', 'sandwich', 'waffle', 'coffee', 'shake', 'badge', 'fries', 'store', 'chef', 'leaf'])
+
+function getCategoryIcon(name = '', configuredIcon = '') {
+  if (CATEGORY_ICON_NAMES.has(configuredIcon)) return configuredIcon
   const category = name.toLowerCase()
   if (category.includes('pizza')) return 'pizza'
   if (category.includes('burger')) return 'burger'
@@ -197,9 +200,8 @@ function App() {
     return menuItems
       .filter((item) => {
         if (item.category?.isActive === false) return false
-        if (activeCategoryIds.size === 0) return true
         const categoryId = getObjectId(item.category)
-        return !categoryId || activeCategoryIds.has(categoryId)
+        return Boolean(categoryId) && activeCategoryIds.has(categoryId)
       })
       .map((item) => {
         const itemId = getObjectId(item)
@@ -398,7 +400,7 @@ function App() {
                 aria-pressed={activeCategory === category.name}
                 onClick={() => showMenu(category.name)}
               >
-                <Icon name={getCategoryIcon(category.name)} size={26} />
+                <Icon name={getCategoryIcon(category.name, category.icon)} size={26} />
                 <span>{category.name}</span>
               </button>
             ))}
