@@ -27,6 +27,7 @@ const mediaSchema = new mongoose.Schema(
         "franchise",
         "promotional",
         "general",
+        "branding",
       ],
     },
     usageKey: {

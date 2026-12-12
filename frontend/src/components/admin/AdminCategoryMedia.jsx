@@ -35,6 +35,12 @@ export default function AdminCategoryMedia({ category, menuItems: initialMenuIte
     : initialMenuItems
 
   useEffect(() => {
+    const refreshMedia = () => setRequestVersion((current) => current + 1)
+    window.addEventListener('urban-cafe:media-updated', refreshMedia)
+    return () => window.removeEventListener('urban-cafe:media-updated', refreshMedia)
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
 
     async function loadCategoryMedia() {

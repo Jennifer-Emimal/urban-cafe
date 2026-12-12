@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import Icon from '../Icon.jsx'
+import AdminBulkMenuUpload from './AdminBulkMenuUpload.jsx'
+import AdminMenuMediaReset from './AdminMenuMediaReset.jsx'
 
 function getItemCategoryKey(item) {
   return item.category?._id || item.category?.name || item.category
@@ -12,6 +15,8 @@ export default function AdminCategoryList({
   onRetry,
   onSelect,
 }) {
+  const [bulkUploadOpen, setBulkUploadOpen] = useState(false)
+  const [menuResetOpen, setMenuResetOpen] = useState(false)
   const itemCounts = menuItems.reduce((counts, item) => {
     const categoryKey = getItemCategoryKey(item)
     if (!categoryKey) return counts
@@ -50,11 +55,19 @@ export default function AdminCategoryList({
 
   return (
     <section>
-      <div className="admin-content-heading">
+      <div className="admin-content-heading admin-category-heading">
         <div>
           <div className="section-kicker"><span /> CATEGORIES</div>
           <h1>Menu Categories</h1>
           <p>Select a category to manage its website images.</p>
+        </div>
+        <div className="admin-category-actions">
+          <button className="button button-outline" type="button" onClick={() => setMenuResetOpen(true)}>
+            Reset Menu Images
+          </button>
+          <button className="button button-primary" type="button" onClick={() => setBulkUploadOpen(true)}>
+            <Icon name="plus" size={15} /> Bulk Upload ZIP
+          </button>
         </div>
       </div>
 
@@ -85,6 +98,17 @@ export default function AdminCategoryList({
           )
         })}
       </div>
+
+      {bulkUploadOpen && <AdminBulkMenuUpload
+        categories={categories}
+        menuItems={menuItems}
+        onClose={() => setBulkUploadOpen(false)}
+      />}
+      {menuResetOpen && <AdminMenuMediaReset
+        categories={categories}
+        menuItems={menuItems}
+        onClose={() => setMenuResetOpen(false)}
+      />}
     </section>
   )
 }

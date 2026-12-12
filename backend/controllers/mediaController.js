@@ -5,6 +5,7 @@ import cloudinary from "../config/cloudinary.js";
 import Category from "../models/Category.js";
 import MenuItem from "../models/MenuItem.js";
 import Media from "../models/Media.js";
+import Branding from "../models/Branding.js";
 import { asyncHandler } from "../middleware/asyncHandler.js";
 
 const MEDIA_SECTIONS = new Set([
@@ -130,7 +131,7 @@ async function validateMediaAssociations(
   return null;
 }
 
-async function uploadCloudinaryImage(file, section) {
+export async function uploadCloudinaryImage(file, section) {
   if (!file) {
     throw createHttpError("An image file is required", 400);
   }
@@ -168,7 +169,7 @@ async function uploadCloudinaryImage(file, section) {
   };
 }
 
-async function destroyCloudinaryAsset(publicId) {
+export async function destroyCloudinaryAsset(publicId) {
   if (!publicId) return;
 
   try {
@@ -178,24 +179,40 @@ async function destroyCloudinaryAsset(publicId) {
   }
 }
 
-async function destroyCloudinaryAssetIfUnreferenced(publicId, excludedId, imageUrl) {
-  if (!publicId) return;
+export async function destroyCloudinaryAssetIfUnreferenced(publicId, excludedId, imageUrl) {
+  if (!publicId) return { status: "not_applicable" };
 
   try {
     const filter = { publicId };
     if (excludedId) filter._id = { $ne: excludedId };
 
     const existingReference = await Media.exists(filter);
-    if (existingReference) return;
+    if (existingReference) return { status: "referenced" };
 
     const menuFilter = [{ imagePublicId: publicId }];
     if (imageUrl) menuFilter.push({ imageUrl });
     const menuReference = await MenuItem.exists({ $or: menuFilter });
-    if (menuReference) return;
+    if (menuReference) return { status: "referenced" };
 
-    await cloudinary.uploader.destroy(publicId);
+    const brandingFilter = [{ "logo.publicId": publicId }];
+    if (imageUrl) brandingFilter.push({ "logo.imageUrl": imageUrl });
+    if (excludedId && mongoose.isValidObjectId(excludedId)) {
+      brandingFilter.push({ "logo.mediaId": excludedId });
+    }
+    const brandingReference = await Branding.exists({ $or: brandingFilter });
+    if (brandingReference) return { status: "referenced" };
+
+    const result = await cloudinary.uploader.destroy(publicId);
+    return {
+      status: result?.result === "ok"
+        ? "deleted"
+        : result?.result === "not found"
+          ? "already_missing"
+          : "failed",
+    };
   } catch {
     console.error("Cloudinary asset cleanup failed");
+    return { status: "failed" };
   }
 }
 
@@ -209,10 +226,6 @@ function buildMediaUpdate(reqBody) {
   if (Object.hasOwn(reqBody, "section")) {
     validateSection(reqBody.section);
     updateData.section = reqBody.section;
-  }
-
-  if (Object.hasOwn(reqBody, "usageKey")) {
-    updateData.usageKey = validateOptionalText(reqBody.usageKey, "usageKey");
   }
 
   if (Object.hasOwn(reqBody, "altText")) {
@@ -252,11 +265,6 @@ export const uploadMedia = asyncHandler(async (req, res) => {
     validateOptionalText(rawTitle, "title");
   }
 
-  const usageKey = req.body?.usageKey;
-  if (usageKey !== undefined) {
-    validateOptionalText(usageKey, "usageKey");
-  }
-
   const altText = req.body?.altText;
   if (altText !== undefined) {
     validateOptionalText(altText, "altText");
@@ -291,7 +299,6 @@ export const uploadMedia = asyncHandler(async (req, res) => {
       section,
       imageUrl: uploadedAsset.imageUrl,
       publicId: uploadedAsset.publicId,
-      usageKey: usageKey === undefined ? undefined : usageKey.trim(),
       categoryId,
       menuItemId,
       altText: altText === undefined ? "" : altText.trim(),
@@ -490,15 +497,26 @@ export const deleteMedia = asyncHandler(async (req, res) => {
     throw createHttpError("Media not found", 404);
   }
 
+  const cloudinaryCleanup = await destroyCloudinaryAssetIfUnreferenced(
+    media.publicId,
+    media._id,
+    media.imageUrl,
+  );
+  if (cloudinaryCleanup.status === "failed") {
+    throw createHttpError(
+      "Cloudinary cleanup failed; the media record was preserved. Retry the deletion.",
+      502,
+    );
+  }
+
   const deletedMedia = await Media.deleteOne({ _id: media._id });
   if (deletedMedia.deletedCount === 0) {
     throw createHttpError("Media not found", 404);
   }
 
-  await destroyCloudinaryAssetIfUnreferenced(media.publicId, undefined, media.imageUrl);
-
   res.json({
     success: true,
     message: "Media deleted successfully",
+    cloudinaryCleanup: cloudinaryCleanup.status,
   });
 });

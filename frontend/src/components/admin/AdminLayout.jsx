@@ -4,14 +4,12 @@ import { logoutAdmin } from '../../services/api.js'
 import '../../styles/admin.css'
 
 const navigation = [
-  { label: 'Overview', key: 'overview', icon: 'chart' },
   { label: 'Categories', key: 'categories', icon: 'pizza' },
   { label: 'Gallery', key: 'gallery', icon: 'document' },
   { label: 'Homepage', key: 'homepage', icon: 'store' },
   { label: 'Our Story', key: 'our-story', icon: 'coffee' },
   { label: 'Franchise', key: 'franchise', icon: 'handshake' },
-  { label: 'Promotional Images', key: 'promotional', icon: 'badge' },
-  { label: 'Settings', key: 'settings', icon: 'user', disabled: true },
+  { label: 'Website Branding', key: 'branding', icon: 'badge' },
 ]
 
 export default function AdminLayout({

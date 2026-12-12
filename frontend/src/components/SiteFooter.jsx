@@ -1,13 +1,12 @@
 import Icon from './Icon.jsx'
 
-export default function SiteFooter({ isFranchisePage = false, isStoryPage = false, isMenuPage = false, isGalleryPage = false }) {
+export default function SiteFooter({ logo, isFranchisePage = false, isStoryPage = false, isMenuPage = false, isGalleryPage = false }) {
   const sectionHref = (id) => isFranchisePage || isStoryPage || isMenuPage || isGalleryPage ? `/#${id}` : `#${id}`
 
   return (
     <footer className={`site-footer${isFranchisePage ? ' franchise-footer' : ''}`}>
       <a className="brand footer-brand" href={sectionHref('home')}>
-        <span className="brand-mark"><Icon name="coffee" size={22} /></span>
-        <span className="brand-name">THE URBAN <b>CAFE</b><small>PIZZA · BURGERS · SHAKES · MORE</small></span>
+        {logo?.imageUrl ? <img className="site-logo" src={logo.imageUrl} alt={logo.altText || 'The Urban Cafe'} /> : <><span className="brand-mark"><Icon name="coffee" size={22} /></span><span className="brand-name">THE URBAN <b>CAFE</b><small>PIZZA · BURGERS · SHAKES · MORE</small></span></>}
       </a>
       <nav className="footer-links" aria-label="Quick links">
         <a href={sectionHref('home')}>Home</a>

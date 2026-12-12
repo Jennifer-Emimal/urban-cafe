@@ -56,7 +56,7 @@ export async function fetchMedia(filters = {}) {
   })
 
   const query = params.toString()
-  return fetchJson(`/media${query ? `?${query}` : ''}`)
+  return fetchJson(`/media${query ? `?${query}` : ''}`, { cache: 'no-store' })
 }
 
 export async function fetchSectionMedia(section) {
@@ -81,6 +81,37 @@ export async function fetchSectionMedia(section) {
 
 export async function fetchWebsiteMedia() {
   return fetchSectionMedia()
+}
+
+export async function fetchBranding() {
+  return fetchJson('/branding')
+}
+
+export async function saveWebsiteLogo(file) {
+  const formData = new FormData()
+  formData.append('image', file)
+  return fetchJson('/branding/logo', { method: 'PUT', credentials: 'include', body: formData })
+}
+
+export async function removeWebsiteLogo() {
+  return fetchJson('/branding/logo', { method: 'DELETE', credentials: 'include' })
+}
+
+export async function saveWebsiteSettings(settings) {
+  return fetchJson('/branding/settings', {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  })
+}
+
+export async function submitContactMessage(contact) {
+  return fetchJson('/contact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(contact),
+  })
 }
 
 export async function fetchMenuMedia() {

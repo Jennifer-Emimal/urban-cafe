@@ -32,7 +32,7 @@ export default function AdminMediaManager({
 
     return media.filter((item) => {
       const displayTitle = getMediaDisplayTitle(item)
-      const searchable = `${displayTitle} ${item.altText || ''} ${item.usageKey || ''}`.toLowerCase()
+      const searchable = `${displayTitle} ${item.altText || ''}`.toLowerCase()
       return !normalizedSearch || searchable.includes(normalizedSearch)
     })
   }, [media, search])
@@ -81,7 +81,7 @@ export default function AdminMediaManager({
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search title, alt text or usage key"
+            placeholder="Search title or alt text"
           />
         </label>
 
@@ -116,11 +116,10 @@ export default function AdminMediaManager({
                 </div>
                 <div className="admin-media-card-copy">
                   <h2>{displayTitle}</h2>
-                  <p>{item.altText || 'No alt text provided'}</p>
+                  {item.altText?.trim() && <p>{item.altText}</p>}
                   <dl>
                     <div><dt>Location</dt><dd>{contextLabel}</dd></div>
                     {item.menuItemId?.name && <div><dt>Menu item</dt><dd>{item.menuItemId.name}</dd></div>}
-                    {item.usageKey && <div><dt>Usage key</dt><dd>{item.usageKey}</dd></div>}
                   </dl>
                   <div className="admin-media-actions">
                     <button type="button" disabled={Boolean(busyId)} onClick={() => { setEditing({ item, replace: true }); setOperationError(''); setNotice('') }}>Replace</button>

@@ -119,8 +119,6 @@ router.get("/:id", getMediaById);
  *                 description: Required for menu media
  *               menuItemId:
  *                 type: string
- *               usageKey:
- *                 type: string
  *               altText:
  *                 type: string
  *     responses:
@@ -169,8 +167,6 @@ router.post("/", requireAdmin, uploadMiddleware, uploadMedia);
  *               categoryId:
  *                 type: string
  *               menuItemId:
- *                 type: string
- *               usageKey:
  *                 type: string
  *               altText:
  *                 type: string

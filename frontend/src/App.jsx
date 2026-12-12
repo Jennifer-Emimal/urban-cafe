@@ -15,19 +15,20 @@ import AdminLogin from './components/admin/AdminLogin.jsx'
 import AdminRoute from './components/admin/AdminRoute.jsx'
 import AdminDashboard from './components/admin/AdminDashboard.jsx'
 import { BrandedPlaceholder, SafeMediaImage } from './components/MediaSlot.jsx'
-import { fetchWebsiteMedia, fetchCategories, fetchMenuItems, isValidMediaUrl } from './services/api.js'
+import { fetchWebsiteMedia, fetchCategories, fetchMenuItems, fetchBranding, isValidMediaUrl } from './services/api.js'
 
-const featuredCategories = [
-  { name: 'Pizza', filters: ['Pizza'], icon: 'pizza' },
-  { name: 'Burgers', filters: ['Burgers'], icon: 'burger' },
-  { name: 'Wraps', filters: ['Wraps'], icon: 'wrap' },
-  { name: 'Starters', filters: ['Starters', 'Nachos', 'Lays', 'Soup'], icon: 'fries' },
-  { name: 'Sandwiches', filters: ['Grilled Sandwich'], icon: 'sandwich' },
-  { name: 'Shakes', filters: ['Milkshakes', 'Thick Shakes', 'Classic Shakes'], icon: 'shake' },
-  { name: 'Juices', filters: ['Fresh Juice', 'Crush Juices'], icon: 'shake' },
-  { name: 'Waffles', filters: ['Waffles'], icon: 'waffle' },
-  { name: 'Desserts', filters: ['Fruit Salad'], icon: 'badge' },
-]
+function getCategoryIcon(name = '') {
+  const category = name.toLowerCase()
+  if (category.includes('pizza')) return 'pizza'
+  if (category.includes('burger')) return 'burger'
+  if (category.includes('wrap')) return 'wrap'
+  if (category.includes('sandwich')) return 'sandwich'
+  if (category.includes('waffle')) return 'waffle'
+  if (category.includes('coffee')) return 'coffee'
+  if (category.includes('juice') || category.includes('shake') || category.includes('lassi') || category.includes('mocktail') || category.includes('soda')) return 'shake'
+  if (category.includes('salad')) return 'badge'
+  return 'fries'
+}
 
 const benefits = [
   { title: 'Fresh Ingredients', copy: 'We use quality and freshly sourced ingredients.', icon: 'leaf' },
@@ -44,13 +45,20 @@ function getObjectId(value) {
 function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('urban-cafe-theme') || 'dark')
   const [activeCategory, setActiveCategory] = useState('All')
+  const [categoryScrollState, setCategoryScrollState] = useState({ canScrollLeft: false, canScrollRight: false })
   const [selectedItem, setSelectedItem] = useState(null)
   const [categories, setCategories] = useState([])
   const [menuItems, setMenuItems] = useState([])
   const [mediaRecords, setMediaRecords] = useState([])
+  const [logo, setLogo] = useState(null)
+  const [siteSettings, setSiteSettings] = useState({ whatsappPhoneNumber: '', contactPhone: '', address: '', contactEmail: '' })
+  const [mediaRefreshVersion, setMediaRefreshVersion] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [apiError, setApiError] = useState(null)
   const menuTrackRef = useRef(null)
+  const categoryTrackRef = useRef(null)
+  const categoryDragRef = useRef(null)
+  const suppressCategoryClickRef = useRef(false)
   const pathname = window.location.pathname.replace(/\/+$/, '')
   const isFranchisePage = pathname === '/franchise'
   const isStoryPage = pathname === '/our-story'
@@ -60,16 +68,23 @@ function App() {
   const isAdminDashboardPage = pathname === '/admin/dashboard'
 
   useEffect(() => {
+    const refreshMenuMedia = () => setMediaRefreshVersion((version) => version + 1)
+    window.addEventListener('urban-cafe:media-updated', refreshMenuMedia)
+    return () => window.removeEventListener('urban-cafe:media-updated', refreshMenuMedia)
+  }, [])
+
+  useEffect(() => {
     if (isAdminLoginPage || isAdminDashboardPage) return undefined
 
     let cancelled = false
 
     async function loadMenuData() {
       try {
-        const [categoriesResult, menuItemsResult, mediaResult] = await Promise.allSettled([
+        const [categoriesResult, menuItemsResult, mediaResult, brandingResult] = await Promise.allSettled([
           fetchCategories(),
           fetchMenuItems(),
           fetchWebsiteMedia(),
+          fetchBranding(),
         ])
 
         if (cancelled) return
@@ -85,6 +100,10 @@ function App() {
           console.error('Could not load website media:', mediaResult.reason)
           setMediaRecords([])
         }
+        if (brandingResult.status === 'fulfilled') {
+          setLogo(brandingResult.value.logo)
+          setSiteSettings((current) => ({ ...current, ...brandingResult.value.settings }))
+        }
       } catch (error) {
         if (!cancelled) setApiError(error.message)
       } finally {
@@ -97,7 +116,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [isAdminLoginPage, isAdminDashboardPage])
+  }, [isAdminLoginPage, isAdminDashboardPage, mediaRefreshVersion])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -206,13 +225,48 @@ function App() {
 
   const visibleItems = useMemo(() => {
     if (activeCategory === 'All') return normalizedMenuItems
-    const category = featuredCategories.find((item) => item.name === activeCategory)
-    return normalizedMenuItems.filter((item) => category?.filters.includes(item.category))
+    return normalizedMenuItems.filter((item) => item.category === activeCategory)
   }, [activeCategory, normalizedMenuItems])
 
   useEffect(() => {
     menuTrackRef.current?.scrollTo({ left: 0 })
   }, [activeCategory])
+
+  useEffect(() => {
+    const track = categoryTrackRef.current
+    if (!track) return undefined
+
+    const updateArrowState = () => {
+      const maxScrollLeft = Math.max(0, track.scrollWidth - track.clientWidth)
+      setCategoryScrollState({
+        canScrollLeft: track.scrollLeft > 1,
+        canScrollRight: maxScrollLeft - track.scrollLeft > 1,
+      })
+    }
+
+    updateArrowState()
+    track.addEventListener('scroll', updateArrowState, { passive: true })
+    const scrollWithWheel = (event) => {
+      // Trackpads already send horizontal deltaX; convert a vertical mouse wheel
+      // gesture to horizontal scrolling only while this row can move that way.
+      if (Math.abs(event.deltaX) >= Math.abs(event.deltaY) || event.deltaY === 0) return
+      const maxScrollLeft = Math.max(0, track.scrollWidth - track.clientWidth)
+      const canScrollInDirection = event.deltaY < 0 ? track.scrollLeft > 0 : track.scrollLeft < maxScrollLeft
+      if (!canScrollInDirection) return
+      event.preventDefault()
+      track.scrollBy({ left: event.deltaY, behavior: 'auto' })
+    }
+    track.addEventListener('wheel', scrollWithWheel, { passive: false })
+    window.addEventListener('resize', updateArrowState)
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(updateArrowState) : null
+    observer?.observe(track)
+    return () => {
+      track.removeEventListener('scroll', updateArrowState)
+      track.removeEventListener('wheel', scrollWithWheel)
+      window.removeEventListener('resize', updateArrowState)
+      observer?.disconnect()
+    }
+  }, [categories.length, isLoading, apiError])
 
   function scrollMenuTrack(direction) {
     const track = menuTrackRef.current
@@ -224,6 +278,44 @@ function App() {
     const maxScroll = track.scrollWidth - track.clientWidth
     const target = Math.max(0, Math.min(maxScroll, track.scrollLeft + direction * step))
     track.scrollTo({ left: target, behavior: 'smooth' })
+  }
+
+  function scrollCategorySelector(direction) {
+    const track = categoryTrackRef.current
+    if (!track) return
+    const amount = Math.max(180, track.clientWidth * 0.72)
+    track.scrollBy({ left: direction * amount, behavior: 'smooth' })
+  }
+
+  function startCategoryDrag(event) {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return
+    categoryDragRef.current = { startX: event.clientX, startScrollLeft: categoryTrackRef.current?.scrollLeft || 0, moved: false }
+  }
+
+  function moveCategoryDrag(event) {
+    const track = categoryTrackRef.current
+    const drag = categoryDragRef.current
+    if (!track || !drag) return
+    const distance = event.clientX - drag.startX
+    if (Math.abs(distance) > 4) {
+      drag.moved = true
+      track.classList.add('is-dragging')
+    }
+    if (drag.moved) {
+      track.scrollLeft = drag.startScrollLeft - distance
+      event.preventDefault()
+    }
+  }
+
+  function endCategoryDrag() {
+    const drag = categoryDragRef.current
+    if (!drag) return
+    categoryDragRef.current = null
+    categoryTrackRef.current?.classList.remove('is-dragging')
+    if (drag.moved) {
+      suppressCategoryClickRef.current = true
+      window.setTimeout(() => { suppressCategoryClickRef.current = false }, 0)
+    }
   }
 
   function showMenu(categoryName) {
@@ -244,7 +336,7 @@ function App() {
 
   return (
     <div className="site-shell">
-      <SiteHeader theme={theme} onThemeChange={setTheme} isFranchisePage={isFranchisePage} isStoryPage={isStoryPage} isMenuPage={isMenuPage} isGalleryPage={isGalleryPage} />
+      <SiteHeader logo={logo} theme={theme} onThemeChange={setTheme} isFranchisePage={isFranchisePage} isStoryPage={isStoryPage} isMenuPage={isMenuPage} isGalleryPage={isGalleryPage} />
 
       {isFranchisePage ? <FranchisePage media={mediaBySection.franchise} /> : isStoryPage ? <OurStoryPage media={mediaBySection['our-story']} /> : isMenuPage ? <MenuPage menuItems={normalizedMenuItems} categories={categories} isLoading={isLoading} apiError={apiError} onOpen={setSelectedItem} /> : isGalleryPage ? <GalleryPage media={mediaBySection.gallery} isLoading={isLoading} /> : <main>
         <section className="hero" id="home">
@@ -260,9 +352,11 @@ function App() {
           {!heroMedia && (
             <div className="hero-brand-showcase" aria-hidden="true">
               <span className="hero-brand-ring">
+                {logo?.imageUrl ? <img className="hero-brand-logo" src={logo.imageUrl} alt="" /> : <>
                 <span className="hero-brand-mark"><Icon name="coffee" size={38} /></span>
                 <span className="hero-brand-title">THE URBAN <b>CAFE</b></span>
                 <small>GOOD FOOD · GREAT MOOD</small>
+                </>}
               </span>
             </div>
           )}
@@ -277,19 +371,40 @@ function App() {
           </div>
         </section>
 
-        <section className="category-dock" aria-label="Popular menu categories">
-          {featuredCategories.map((category) => (
-            <button
-              className={`category-tile${activeCategory === category.name ? ' featured' : ''}`}
-              key={category.name}
-              aria-pressed={activeCategory === category.name}
-              onClick={() => showMenu(category.name)}
-            >
-              <Icon name={category.icon} size={26} />
-              <span>{category.name}</span>
-            </button>
-          ))}
-        </section>
+        <div className="category-selector" aria-label="Menu categories">
+          <button className="category-scroll-control" type="button" aria-label="Scroll to previous menu categories" onClick={() => scrollCategorySelector(-1)} disabled={isLoading || Boolean(apiError) || !categoryScrollState.canScrollLeft}><Icon name="arrow-left" size={14} /></button>
+          <div
+            className="category-dock"
+            ref={categoryTrackRef}
+            aria-label="All menu categories"
+            onPointerDown={startCategoryDrag}
+            onPointerMove={moveCategoryDrag}
+            onPointerUp={endCategoryDrag}
+            onPointerCancel={endCategoryDrag}
+            onClickCapture={(event) => {
+              if (!suppressCategoryClickRef.current) return
+              event.preventDefault()
+              event.stopPropagation()
+              suppressCategoryClickRef.current = false
+            }}
+          >
+            {isLoading && <p className="category-dock-state" role="status">Loading categories…</p>}
+            {!isLoading && apiError && <p className="category-dock-state" role="alert">{apiError}</p>}
+            {!isLoading && !apiError && categories.length === 0 && <p className="category-dock-state">No menu categories are available.</p>}
+            {!isLoading && !apiError && categories.map((category) => (
+              <button
+                className={`category-tile${activeCategory === category.name ? ' featured' : ''}`}
+                key={category._id || category.name}
+                aria-pressed={activeCategory === category.name}
+                onClick={() => showMenu(category.name)}
+              >
+                <Icon name={getCategoryIcon(category.name)} size={26} />
+                <span>{category.name}</span>
+              </button>
+            ))}
+          </div>
+          <button className="category-scroll-control" type="button" aria-label="Scroll to next menu categories" onClick={() => scrollCategorySelector(1)} disabled={isLoading || Boolean(apiError) || !categoryScrollState.canScrollRight}><Icon name="arrow" size={14} /></button>
+        </div>
 
         <section className="menu-section" id="menu">
           <div className="menu-layout">
@@ -297,7 +412,6 @@ function App() {
               <div className="section-kicker"><span /> OUR MENU</div>
               <h2>A Menu Worth<br />Gathering For</h2>
               <p>From cheesy pizzas to refreshing shakes, explore a variety of flavours made to satisfy every craving.</p>
-              <div className="menu-leaf" aria-hidden="true">⌁</div>
             </div>
             <div className="menu-content">
               <div className="menu-arrows menu-section-arrows">
@@ -381,7 +495,7 @@ function App() {
         )}
 
         <HomeGallery media={mediaBySection.gallery} isLoading={isLoading} />
-        <ContactSection />
+        <ContactSection settings={siteSettings} />
 
       </main>}
       {selectedItem && (
@@ -392,8 +506,8 @@ function App() {
         />
       )}
 
-      <SiteFooter isFranchisePage={isFranchisePage} isStoryPage={isStoryPage} isMenuPage={isMenuPage} isGalleryPage={isGalleryPage} />
-      <FloatingWhatsApp />
+      <SiteFooter logo={logo} isFranchisePage={isFranchisePage} isStoryPage={isStoryPage} isMenuPage={isMenuPage} isGalleryPage={isGalleryPage} />
+      <FloatingWhatsApp phoneNumber={siteSettings.whatsappPhoneNumber} />
     </div>
   )
 }

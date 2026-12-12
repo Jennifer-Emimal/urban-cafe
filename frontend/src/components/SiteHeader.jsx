@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Icon from './Icon.jsx'
 
-export default function SiteHeader({ theme, onThemeChange, isFranchisePage = false, isStoryPage = false, isMenuPage = false, isGalleryPage = false }) {
+export default function SiteHeader({ logo, theme, onThemeChange, isFranchisePage = false, isStoryPage = false, isMenuPage = false, isGalleryPage = false }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const sectionHref = (id) => isFranchisePage || isStoryPage || isMenuPage || isGalleryPage ? `/#${id}` : `#${id}`
   const navigation = [
@@ -16,7 +16,9 @@ export default function SiteHeader({ theme, onThemeChange, isFranchisePage = fal
   return (
     <header className="site-header">
       <a className="brand" href={sectionHref('home')} aria-label="The Urban Cafe home">
-        <span className="brand-mark"><Icon name="coffee" size={22} /></span>
+        {logo?.imageUrl
+          ? <img className="site-logo" src={logo.imageUrl} alt={logo.altText || 'The Urban Cafe'} />
+          : <span className="brand-mark"><Icon name="coffee" size={22} /></span>}
         <span className="brand-name">THE URBAN <b>CAFE</b><small>PIZZA · BURGERS · SHAKES · MORE</small></span>
       </a>
       <nav className={`main-nav${menuOpen ? ' is-open' : ''}`} aria-label="Main navigation">

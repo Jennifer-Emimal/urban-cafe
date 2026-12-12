@@ -25,7 +25,6 @@ export default function AdminMediaUploadDialog({
   const [menuItemId, setMenuItemId] = useState('')
   const [title, setTitle] = useState('')
   const [altText, setAltText] = useState('')
-  const [usageKey, setUsageKey] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
@@ -45,7 +44,6 @@ export default function AdminMediaUploadDialog({
     setMenuItemId('')
     setTitle('')
     setAltText('')
-    setUsageKey('')
     setError('')
     setSuccess(false)
   }, [])
@@ -99,8 +97,6 @@ export default function AdminMediaUploadDialog({
       formData.append('categoryId', category._id)
       formData.append('menuItemId', selectedMenuItem._id)
     }
-
-    if (usageKey.trim()) formData.append('usageKey', usageKey.trim())
 
     try {
       await uploadMedia(formData)
@@ -198,16 +194,6 @@ export default function AdminMediaUploadDialog({
                 onChange={(event) => setAltText(event.target.value)}
                 disabled={isSubmitting}
                 placeholder="Describe the image for accessibility"
-              />
-            </label>
-
-            <label>
-              <span>Usage key <small>(optional)</small></span>
-              <input
-                value={usageKey}
-                onChange={(event) => setUsageKey(event.target.value)}
-                disabled={isSubmitting}
-                placeholder="e.g. homepage.hero"
               />
             </label>
 

@@ -1,12 +1,14 @@
 import Icon from './Icon.jsx'
+import { buildWhatsAppUrl } from '../utils/whatsapp.js'
 
-const WHATSAPP_NUMBER = '918925033533'
+export default function FloatingWhatsApp({ phoneNumber }) {
+  const href = buildWhatsAppUrl(phoneNumber)
+  if (!href) return null
 
-export default function FloatingWhatsApp() {
   return (
     <a
       className="floating-whatsapp"
-      href={`https://wa.me/${WHATSAPP_NUMBER}`}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with The Urban Cafe on WhatsApp"
