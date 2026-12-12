@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Icon from './Icon.jsx'
+import { BrandedPlaceholder, SafeMediaImage } from './MediaSlot.jsx'
 
 const highlights = [
   { title: 'Growing Cafe Brand', icon: 'coffee' },
@@ -18,17 +19,13 @@ const reasons = [
 const process = [
   { title: 'Apply', copy: 'Submit your franchise interest form.', icon: 'document' },
   { title: 'Connect', copy: 'Our team will discuss the opportunity with you.', icon: 'message' },
-  { title: 'Plan', copy: 'Finalize the location, investment and setup.', icon: 'store' },
+  { title: 'Plan', copy: 'Finalize the location, format and setup.', icon: 'store' },
   { title: 'Launch', copy: 'Get trained, set up your cafe and open with our support.', icon: 'rocket' },
 ]
 
 const chennaiLocations = ['Anna Nagar', 'T. Nagar', 'Velachery', 'Adyar', 'OMR · Perungudi']
 
 const faqs = [
-  {
-    question: 'What is the total investment required to open an Urban Cafe franchise?',
-    answer: 'The indicative investment range is ₹25–60 lakhs*. Final investment depends on the location, site requirements and outlet format.',
-  },
   {
     question: 'What is the space requirement for a franchise outlet?',
     answer: 'The indicative area requirement is 800–1,500 sq. ft. in a high-footfall area. Final requirements depend on the site and format.',
@@ -51,10 +48,10 @@ const faqs = [
   },
 ]
 
-const photo = (id, width = 900) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=85`
-
-export default function FranchisePage() {
+export default function FranchisePage({ media = [] }) {
   const [formNotice, setFormNotice] = useState('')
+  const heroMedia = media.find((item) => /^(franchise\.)?hero$/i.test(item.usageKey || '')) || media[0]
+  const ctaMedia = media.find((item) => /^(franchise\.)?cta$/i.test(item.usageKey || '')) || media[1]
 
   function handleSubmit(event) {
     event.preventDefault()
@@ -68,7 +65,12 @@ export default function FranchisePage() {
       </div>
 
       <section className="franchise-hero">
-        <img className="franchise-hero-image" src={photo('photo-1517248135467-4c7edcad34c4', 1800)} alt="A warmly lit cafe welcoming its evening guests" />
+        <SafeMediaImage
+          media={heroMedia}
+          className="franchise-hero-image"
+          alt={heroMedia?.altText || heroMedia?.title || 'The Urban Cafe franchise'}
+          fallback={<BrandedPlaceholder className="franchise-hero-placeholder" />}
+        />
         <div className="franchise-hero-shade" />
         <div className="franchise-hero-copy">
           <h1>Partner With<br /><em>The Urban Cafe</em></h1>
@@ -156,12 +158,8 @@ export default function FranchisePage() {
               <h3>Key Highlights</h3>
               <ul>
                 <li><Icon name="check" size={12} /> <span>Area Requirement: <b>800 – 1,500 sq. ft.</b></span></li>
-                <li><Icon name="check" size={12} /> <span>Investment Range: <b>₹25 – 60 Lakhs*</b></span></li>
-                <li><Icon name="check" size={12} /> <span>Franchise Fee: <b>Applicable</b></span></li>
-                <li><Icon name="check" size={12} /> <span>Royalty: <b>Revenue-linked</b></span></li>
                 <li><Icon name="check" size={12} /> <span>Agreement Tenure: <b>5 – 10 Years</b></span></li>
               </ul>
-              <small>*Investment may vary based on location, site and format.</small>
             </div>
           </div>
 
@@ -188,14 +186,6 @@ export default function FranchisePage() {
               <label><span><Icon name="phone" size={13} /><input name="phone" type="tel" autoComplete="tel" aria-label="Phone number" placeholder="Phone Number *" required /></span></label>
               <label><span><Icon name="pin" size={13} /><input name="location" autoComplete="address-level2" aria-label="Preferred city or location" placeholder="Preferred City / Location *" required /></span></label>
               <label>
-                <select name="investment" aria-label="Available investment range">
-                  <option value="">Available Investment Range</option>
-                  <option>₹25–60 Lakhs</option>
-                  <option>Above ₹60 Lakhs</option>
-                  <option>Prefer to discuss</option>
-                </select>
-              </label>
-              <label>
                 <select name="space" aria-label="Proposed space in square feet">
                   <option value="">Proposed Space (sq. ft.)</option>
                   <option>800–1,500 sq. ft.</option>
@@ -214,7 +204,12 @@ export default function FranchisePage() {
       </section>
 
       <section className="franchise-final-cta">
-        <img src={photo('photo-1509042239860-f550ce710b93', 650)} alt="Freshly brewed coffee served at a cafe" loading="lazy" />
+        <SafeMediaImage
+          media={ctaMedia}
+          alt={ctaMedia?.altText || ctaMedia?.title || 'The Urban Cafe'}
+          loading="lazy"
+          fallback={<BrandedPlaceholder className="franchise-cta-placeholder" compact />}
+        />
         <div>
           <h2>Ready to Own an Urban Cafe?</h2>
           <p>Join a growing network of cafe owners and bring great food experiences to your city.</p>

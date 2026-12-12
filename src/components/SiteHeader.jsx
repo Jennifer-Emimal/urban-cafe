@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import Icon from './Icon.jsx'
 
-export default function SiteHeader({ theme, onThemeChange, isFranchisePage = false }) {
+export default function SiteHeader({ theme, onThemeChange, isFranchisePage = false, isStoryPage = false, isMenuPage = false, isGalleryPage = false }) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const sectionHref = (id) => isFranchisePage ? `/#${id}` : `#${id}`
+  const sectionHref = (id) => isFranchisePage || isStoryPage || isMenuPage || isGalleryPage ? `/#${id}` : `#${id}`
   const navigation = [
     ['Home', sectionHref('home')],
-    ['Menu', sectionHref('menu')],
-    ['Our Story', sectionHref('about')],
+    ['Menu', '/menu'],
+    ['Our Story', '/our-story'],
     ['Franchise', '/franchise'],
-    ['Gallery', sectionHref('gallery')],
+    ['Gallery', '/gallery'],
     ['Contact', sectionHref('contact')],
   ]
 
@@ -21,7 +21,7 @@ export default function SiteHeader({ theme, onThemeChange, isFranchisePage = fal
       </a>
       <nav className={`main-nav${menuOpen ? ' is-open' : ''}`} aria-label="Main navigation">
         {navigation.map(([label, href]) => (
-          <a className={(label === 'Franchise' ? isFranchisePage : label === 'Home' && !isFranchisePage) ? 'is-active' : ''} key={label} href={href} onClick={() => setMenuOpen(false)}>{label}</a>
+          <a className={(label === 'Franchise' ? isFranchisePage : label === 'Our Story' ? isStoryPage : label === 'Menu' ? isMenuPage : label === 'Gallery' ? isGalleryPage : label === 'Home' && !isFranchisePage && !isStoryPage && !isMenuPage && !isGalleryPage) ? 'is-active' : ''} key={label} href={href} onClick={() => setMenuOpen(false)}>{label}</a>
         ))}
       </nav>
       <div className="header-actions">
@@ -33,7 +33,6 @@ export default function SiteHeader({ theme, onThemeChange, isFranchisePage = fal
             <Icon name="moon" size={13} />
           </button>
         </div>
-        <a className="header-visit" href={sectionHref('contact')}>Visit Us <Icon name="arrow" size={14} /></a>
         <button className="mobile-menu icon-button" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen}>
           <span className="hamburger">{menuOpen ? <><i /><i /></> : <><i /><i /><i /></>}</span>
         </button>

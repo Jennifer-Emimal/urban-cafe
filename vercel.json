@@ -2,6 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/ddg",
+      "destination": "https://duckduckgo.com/"
+    },
+    {
+      "source": "/api/ddg-images",
+      "destination": "https://duckduckgo.com/i.js"
+    },
+    {
       "source": "/:path((?!.*\\.).*)",
       "destination": "/index.html"
     }

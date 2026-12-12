@@ -1,16 +1,43 @@
 import Icon from './Icon.jsx'
+import { BrandedPlaceholder, SafeMediaImage } from './MediaSlot.jsx'
 
-export default function MenuCategoryCard({ item, imageUrl, index }) {
+export default function MenuCategoryCard({
+  item,
+  imageUrl,
+  index,
+  onOpen,
+  onImageClick,
+}) {
+  function handleImageKey(event) {
+    if (!onImageClick || (event.key !== 'Enter' && event.key !== ' ')) return
+    event.preventDefault()
+    onImageClick()
+  }
+
   return (
     <article className="menu-card">
-      <img src={imageUrl} alt={item.name} loading={index > 4 ? 'lazy' : 'eager'} />
+      <SafeMediaImage
+        className={onImageClick ? 'menu-card-image-clickable' : ''}
+        src={imageUrl}
+        alt={item.imageAlt || item.name}
+        loading={index > 4 ? 'lazy' : 'eager'}
+        role={onImageClick ? 'button' : undefined}
+        tabIndex={onImageClick ? 0 : undefined}
+        onClick={onImageClick}
+        onKeyDown={handleImageKey}
+        fallback={(
+          <BrandedPlaceholder
+            className={`menu-card-placeholder${onImageClick ? ' menu-card-image-clickable' : ''}`}
+            compact
+          />
+        )}
+      />
       <div className="menu-card-copy">
         <span className="menu-card-name">{item.name}</span>
-        <span className="menu-card-price">{item.price}</span>
       </div>
-      <a className="menu-card-arrow" href="#contact" aria-label={`Visit us to ask about ${item.name}`}>
+      <button className="menu-card-arrow" type="button" aria-label={`View details for ${item.name}`} onClick={() => onOpen(item)}>
         <Icon name="arrow" size={14} />
-      </a>
+      </button>
     </article>
   )
 }

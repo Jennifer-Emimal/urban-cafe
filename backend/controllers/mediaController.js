@@ -1,0 +1,504 @@
+import { Readable } from "node:stream";
+import { createHash } from "node:crypto";
+import mongoose from "mongoose";
+import cloudinary from "../config/cloudinary.js";
+import Category from "../models/Category.js";
+import MenuItem from "../models/MenuItem.js";
+import Media from "../models/Media.js";
+import { asyncHandler } from "../middleware/asyncHandler.js";
+
+const MEDIA_SECTIONS = new Set([
+  "homepage",
+  "menu",
+  "gallery",
+  "our-story",
+  "franchise",
+  "promotional",
+  "general",
+]);
+
+const DEFAULT_PAGE = 1;
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 100;
+
+function createHttpError(message, statusCode) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+function validateObjectId(id, fieldName = "media ID") {
+  if (!mongoose.isValidObjectId(id)) {
+    throw createHttpError(`Invalid ${fieldName}`, 400);
+  }
+}
+
+function validateSection(section) {
+  if (!MEDIA_SECTIONS.has(section)) {
+    throw createHttpError("Invalid media section", 400);
+  }
+}
+
+function validateRequiredText(value, fieldName) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw createHttpError(`${fieldName} is required`, 400);
+  }
+
+  return value.trim();
+}
+
+function validateOptionalText(value, fieldName) {
+  if (typeof value !== "string") {
+    throw createHttpError(`${fieldName} must be a string`, 400);
+  }
+
+  return value.trim();
+}
+
+function parseOptionalObjectId(value, fieldName) {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+
+  if (typeof value !== "string") {
+    throw createHttpError(`${fieldName} must be a MongoDB ObjectId`, 400);
+  }
+
+  validateObjectId(value, fieldName);
+  return value;
+}
+
+function parsePositiveInteger(value, defaultValue, fieldName, maxValue) {
+  if (value === undefined) return defaultValue;
+
+  if (
+    (typeof value !== "string" && typeof value !== "number")
+    || value === ""
+  ) {
+    throw createHttpError(`${fieldName} must be a positive integer`, 400);
+  }
+
+  const parsedValue = Number(value);
+  if (!Number.isInteger(parsedValue) || parsedValue < 1) {
+    throw createHttpError(`${fieldName} must be a positive integer`, 400);
+  }
+
+  if (maxValue && parsedValue > maxValue) {
+    throw createHttpError(`${fieldName} must be at most ${maxValue}`, 400);
+  }
+
+  return parsedValue;
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function validateMediaAssociations(
+  section,
+  categoryId,
+  menuItemId,
+) {
+  if (section !== "menu") return null;
+
+  if (!categoryId) {
+    throw createHttpError("categoryId is required for menu media", 400);
+  }
+
+  validateObjectId(categoryId, "categoryId");
+  const category = await Category.findById(categoryId).select("_id");
+  if (!category) {
+    throw createHttpError("Category not found", 404);
+  }
+
+  if (menuItemId) {
+    validateObjectId(menuItemId, "menuItemId");
+    const menuItem = await MenuItem.findById(menuItemId).select("_id name category");
+    if (!menuItem) {
+      throw createHttpError("Menu item not found", 404);
+    }
+
+    if (menuItem.category.toString() !== categoryId.toString()) {
+      throw createHttpError(
+        "Menu item does not belong to the selected category",
+        400,
+      );
+    }
+
+    return menuItem;
+  }
+
+  return null;
+}
+
+async function uploadCloudinaryImage(file, section) {
+  if (!file) {
+    throw createHttpError("An image file is required", 400);
+  }
+
+  let uploadResult;
+  try {
+    uploadResult = await new Promise((resolve, reject) => {
+      const uploadStream = cloudinary.uploader.upload_stream(
+        {
+          folder: `urban-cafe/media/${section}`,
+          resource_type: "image",
+        },
+        (error, result) => {
+          if (error) reject(error);
+          else resolve(result);
+        },
+      );
+
+      Readable.from(file.buffer).pipe(uploadStream);
+    });
+  } catch {
+    throw createHttpError("Cloudinary upload failed", 502);
+  }
+
+  if (!uploadResult?.secure_url || !uploadResult?.public_id) {
+    if (uploadResult?.public_id) {
+      await destroyCloudinaryAsset(uploadResult.public_id);
+    }
+    throw createHttpError("Cloudinary upload failed", 502);
+  }
+
+  return {
+    imageUrl: uploadResult.secure_url,
+    publicId: uploadResult.public_id,
+  };
+}
+
+async function destroyCloudinaryAsset(publicId) {
+  if (!publicId) return;
+
+  try {
+    await cloudinary.uploader.destroy(publicId);
+  } catch {
+    console.error("Cloudinary asset cleanup failed");
+  }
+}
+
+async function destroyCloudinaryAssetIfUnreferenced(publicId, excludedId, imageUrl) {
+  if (!publicId) return;
+
+  try {
+    const filter = { publicId };
+    if (excludedId) filter._id = { $ne: excludedId };
+
+    const existingReference = await Media.exists(filter);
+    if (existingReference) return;
+
+    const menuFilter = [{ imagePublicId: publicId }];
+    if (imageUrl) menuFilter.push({ imageUrl });
+    const menuReference = await MenuItem.exists({ $or: menuFilter });
+    if (menuReference) return;
+
+    await cloudinary.uploader.destroy(publicId);
+  } catch {
+    console.error("Cloudinary asset cleanup failed");
+  }
+}
+
+function buildMediaUpdate(reqBody) {
+  const updateData = {};
+
+  if (Object.hasOwn(reqBody, "title")) {
+    updateData.title = validateRequiredText(reqBody.title, "title");
+  }
+
+  if (Object.hasOwn(reqBody, "section")) {
+    validateSection(reqBody.section);
+    updateData.section = reqBody.section;
+  }
+
+  if (Object.hasOwn(reqBody, "usageKey")) {
+    updateData.usageKey = validateOptionalText(reqBody.usageKey, "usageKey");
+  }
+
+  if (Object.hasOwn(reqBody, "altText")) {
+    updateData.altText = validateOptionalText(reqBody.altText, "altText");
+  }
+
+  if (Object.hasOwn(reqBody, "categoryId")) {
+    updateData.categoryId = parseOptionalObjectId(
+      reqBody.categoryId,
+      "categoryId",
+    );
+  }
+
+  if (Object.hasOwn(reqBody, "menuItemId")) {
+    updateData.menuItemId = parseOptionalObjectId(
+      reqBody.menuItemId,
+      "menuItemId",
+    );
+  }
+
+  return updateData;
+}
+
+function resolveFallbackTitle(req, section, altText) {
+  if (altText && altText.trim()) return altText.trim();
+  const baseName = req.file?.originalname?.replace(/\.[^/.]+$/, "").trim();
+  if (baseName) return baseName;
+  return `${section} image`;
+}
+
+export const uploadMedia = asyncHandler(async (req, res) => {
+  const section = validateRequiredText(req.body?.section, "section");
+  validateSection(section);
+
+  const rawTitle = req.body?.title;
+  if (rawTitle !== undefined) {
+    validateOptionalText(rawTitle, "title");
+  }
+
+  const usageKey = req.body?.usageKey;
+  if (usageKey !== undefined) {
+    validateOptionalText(usageKey, "usageKey");
+  }
+
+  const altText = req.body?.altText;
+  if (altText !== undefined) {
+    validateOptionalText(altText, "altText");
+  }
+
+  if (!req.file?.buffer) throw createHttpError("An image file is required", 400);
+  const fingerprint = createHash("sha256").update(req.file.buffer).digest("hex");
+  if (await Media.exists({ fingerprint })) {
+    throw createHttpError("This image has already been uploaded.", 409);
+  }
+  const categoryId = parseOptionalObjectId(
+    req.body?.categoryId,
+    "categoryId",
+  );
+  const menuItemId = parseOptionalObjectId(
+    req.body?.menuItemId,
+    "menuItemId",
+  );
+
+  const menuItem = await validateMediaAssociations(section, categoryId, menuItemId);
+  const title = menuItem?.name?.trim()
+    || (typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.trim() : "")
+    || (section === "menu"
+      ? validateRequiredText(rawTitle, "title")
+      : resolveFallbackTitle(req, section, altText));
+
+  const uploadedAsset = await uploadCloudinaryImage(req.file, section);
+
+  try {
+    const media = await Media.create({
+      title,
+      section,
+      imageUrl: uploadedAsset.imageUrl,
+      publicId: uploadedAsset.publicId,
+      usageKey: usageKey === undefined ? undefined : usageKey.trim(),
+      categoryId,
+      menuItemId,
+      altText: altText === undefined ? "" : altText.trim(),
+      fingerprint,
+    });
+
+    await media.populate("categoryId", "name");
+    await media.populate("menuItemId", "name category");
+
+    res.status(201).json({
+      success: true,
+      media,
+    });
+  } catch (error) {
+    await destroyCloudinaryAsset(uploadedAsset.publicId);
+    if (error.code === 11000 && error.keyPattern?.fingerprint) {
+      throw createHttpError("This image has already been uploaded.", 409);
+    }
+    throw error;
+  }
+});
+
+export const getMedia = asyncHandler(async (req, res) => {
+  const filter = {};
+
+  if (req.query.section !== undefined) {
+    validateSection(req.query.section);
+    filter.section = req.query.section;
+  }
+
+  if (req.query.categoryId !== undefined) {
+    validateObjectId(req.query.categoryId, "categoryId");
+    filter.categoryId = req.query.categoryId;
+  }
+
+  if (req.query.menuItemId !== undefined) {
+    validateObjectId(req.query.menuItemId, "menuItemId");
+    filter.menuItemId = req.query.menuItemId;
+  }
+
+  if (req.query.search !== undefined) {
+    if (typeof req.query.search !== "string") {
+      throw createHttpError("search must be a string", 400);
+    }
+
+    const search = req.query.search.trim();
+    if (search) {
+      filter.title = { $regex: escapeRegExp(search), $options: "i" };
+    }
+  }
+
+  const page = parsePositiveInteger(
+    req.query.page,
+    DEFAULT_PAGE,
+    "page",
+  );
+  const limit = parsePositiveInteger(
+    req.query.limit,
+    DEFAULT_LIMIT,
+    "limit",
+    MAX_LIMIT,
+  );
+  const skip = (page - 1) * limit;
+
+  const [media, total] = await Promise.all([
+    Media.find(filter)
+      .populate("categoryId", "name")
+      .populate("menuItemId", "name category")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    Media.countDocuments(filter),
+  ]);
+
+  res.json({
+    success: true,
+    count: media.length,
+    media,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  });
+});
+
+export const getMediaById = asyncHandler(async (req, res) => {
+  validateObjectId(req.params.id);
+
+  const media = await Media.findById(req.params.id)
+    .populate("categoryId", "name")
+    .populate("menuItemId", "name category");
+  if (!media) {
+    throw createHttpError("Media not found", 404);
+  }
+
+  res.json({
+    success: true,
+    media,
+  });
+});
+
+export const replaceMedia = asyncHandler(async (req, res) => {
+  validateObjectId(req.params.id);
+
+  const existingMedia = await Media.findById(req.params.id);
+  if (!existingMedia) {
+    throw createHttpError("Media not found", 404);
+  }
+
+  const updateData = buildMediaUpdate(req.body ?? {});
+  const hasUpdates = Object.keys(updateData).length > 0;
+
+  if (!req.file && !hasUpdates) {
+    throw createHttpError("No media updates provided", 400);
+  }
+
+  const effectiveSection = updateData.section ?? existingMedia.section;
+  const effectiveCategoryId = Object.hasOwn(updateData, "categoryId")
+    ? updateData.categoryId
+    : existingMedia.categoryId;
+  const effectiveMenuItemId = Object.hasOwn(updateData, "menuItemId")
+    ? updateData.menuItemId
+    : existingMedia.menuItemId;
+
+  await validateMediaAssociations(
+    effectiveSection,
+    effectiveCategoryId,
+    effectiveMenuItemId,
+  );
+
+  let uploadedAsset;
+  if (req.file) {
+    if (!req.file.buffer) throw createHttpError("An image file is required", 400);
+    const fingerprint = createHash("sha256").update(req.file.buffer).digest("hex");
+    const duplicate = await Media.exists({
+      fingerprint,
+      _id: { $ne: existingMedia._id },
+    });
+    if (duplicate) throw createHttpError("This image has already been uploaded.", 409);
+    updateData.fingerprint = fingerprint;
+    const section = updateData.section ?? existingMedia.section;
+    uploadedAsset = await uploadCloudinaryImage(req.file, section);
+    updateData.imageUrl = uploadedAsset.imageUrl;
+    updateData.publicId = uploadedAsset.publicId;
+  }
+
+  let media;
+  try {
+    media = await Media.findByIdAndUpdate(req.params.id, updateData, {
+      new: true,
+      runValidators: true,
+    })
+      .populate("categoryId", "name")
+      .populate("menuItemId", "name category");
+  } catch (error) {
+    if (uploadedAsset) {
+      await destroyCloudinaryAsset(uploadedAsset.publicId);
+    }
+    if (error.code === 11000 && error.keyPattern?.fingerprint) {
+      throw createHttpError("This image has already been uploaded.", 409);
+    }
+    throw error;
+  }
+
+  if (!media) {
+    if (uploadedAsset) {
+      await destroyCloudinaryAsset(uploadedAsset.publicId);
+    }
+    throw createHttpError("Media not found", 404);
+  }
+
+  if (
+    uploadedAsset
+    && existingMedia.publicId !== uploadedAsset.publicId
+  ) {
+    await destroyCloudinaryAssetIfUnreferenced(
+      existingMedia.publicId,
+      media._id,
+      existingMedia.imageUrl,
+    );
+  }
+
+  res.json({
+    success: true,
+    media,
+  });
+});
+
+export const deleteMedia = asyncHandler(async (req, res) => {
+  validateObjectId(req.params.id);
+
+  const media = await Media.findById(req.params.id);
+  if (!media) {
+    throw createHttpError("Media not found", 404);
+  }
+
+  const deletedMedia = await Media.deleteOne({ _id: media._id });
+  if (deletedMedia.deletedCount === 0) {
+    throw createHttpError("Media not found", 404);
+  }
+
+  await destroyCloudinaryAssetIfUnreferenced(media.publicId, undefined, media.imageUrl);
+
+  res.json({
+    success: true,
+    message: "Media deleted successfully",
+  });
+});

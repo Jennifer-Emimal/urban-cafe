@@ -8,4 +8,18 @@ export default defineConfig({
     apply: 'serve',
   },
   plugins: [react()],
+  server: {
+    proxy: {
+      '/api/ddg': {
+        target: 'https://duckduckgo.com',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/ddg/, '/'),
+      },
+      '/api/ddg-images': {
+        target: 'https://duckduckgo.com',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/ddg-images/, '/i.js'),
+      },
+    },
+  },
 })
